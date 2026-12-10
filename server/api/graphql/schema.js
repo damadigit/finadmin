@@ -297,6 +297,7 @@ require('./leaving')(schemaComposer);
 // Same ordering reason: the timeline types are built from the composed Record
 // and Post types.
 require('./timeline')(schemaComposer);
+require('./overview')(schemaComposer);
 // require('./schemas/profile')
 // require('./mongooseQL')('Company',schemaComposer);
 //addEntityNameRegexpSearch()
