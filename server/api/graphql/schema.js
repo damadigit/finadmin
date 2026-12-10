@@ -291,6 +291,9 @@ ApplicationModelTC.addFields({
 VisitModelTC.addFields({
  age: 'Int'
 })
+// Composed after Record's extra fields (fullName) are in place, so the Leaving
+// list can select them.
+require('./leaving')(schemaComposer);
 // require('./schemas/profile')
 // require('./mongooseQL')('Company',schemaComposer);
 //addEntityNameRegexpSearch()

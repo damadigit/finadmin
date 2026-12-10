@@ -53,7 +53,13 @@ const RecordSchema = new Schema({
     exitInfo: {
         reason: String,
         remark: String,
+        // The pre-departure-flow letter. Kept so records that left before the
+        // Departure post existed still show their document.
         leaveLetter: String,
+        // The documents the departure flow requires. A thank-you letter is
+        // mandatory on every departure; the school certificate is optional.
+        thankYouLetter: String,
+        schoolCertificate: String,
         date: Date,
     },
     currentEducation: EducationSchema,
@@ -66,6 +72,14 @@ const RecordSchema = new Schema({
         type: String,
         enum: ['Active', 'Discontinued'],
         default: 'Active'
+    },
+    // The leaving date as a top-level indexed field. `exitInfo.date` says the
+    // same thing, but graphql-compose only builds date-range filter operators
+    // for indexed top-level fields, and the Leaving list filters by range.
+    // Kept in sync by the save hook below and by recordDeparture.
+    exitDate: {
+        type: Date,
+        index: true,
     },
     processedBy: String,
     sponsor:SponsorSchema,
@@ -104,6 +118,9 @@ set(function(v) {
 RecordSchema.pre('save', async function(next){
    // console.log(this)
     this.homeId = this.registrationId
+   if (this.exitInfo && this.exitInfo.date) {
+       this.exitDate = this.exitInfo.date
+   }
    if(this.application) {
        const Application = await mongoose.model('Application').findById(this.application);
        if(Application)
