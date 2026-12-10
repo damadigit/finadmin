@@ -294,6 +294,9 @@ VisitModelTC.addFields({
 // Composed after Record's extra fields (fullName) are in place, so the Leaving
 // list can select them.
 require('./leaving')(schemaComposer);
+// Same ordering reason: the timeline types are built from the composed Record
+// and Post types.
+require('./timeline')(schemaComposer);
 // require('./schemas/profile')
 // require('./mongooseQL')('Company',schemaComposer);
 //addEntityNameRegexpSearch()
