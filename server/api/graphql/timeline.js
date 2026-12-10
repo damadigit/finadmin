@@ -3,6 +3,8 @@ const {
 } = require('graphql');
 const mongoose = require('mongoose');
 
+// Mirrored by TIMELINE_PAGE_SIZE and TIMELINE_SEARCH_LIMIT in
+// finadmin_ui/src/helpers/timeline.js. Keep the pairs together.
 const MAX_PAGE = 100;
 const DEFAULT_PAGE = 50;
 const MAX_SEARCH_RESULTS = 20;
@@ -103,7 +105,7 @@ module.exports = schemaComposer => {
                 // person whose first and father names split the words. A single
                 // contains-regex on the full name would not: the virtual is not
                 // a database field.
-                const words = term.split(/\s+/).filter(Boolean).slice(0, 5);
+                const words = term.split(/\s+/).filter(Boolean);
                 const filter = {
                     $and: words.map(word => {
                         const match = new RegExp(escapeRegex(word), 'i');
