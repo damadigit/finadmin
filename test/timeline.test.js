@@ -3,8 +3,8 @@ const gql = require('./helpers/graphql');
 const { createUser, createRecord } = require('./helpers/factories');
 
 const TIMELINE = `
-    query Timeline($recordId: String, $from: String, $skip: Int, $limit: Int) {
-        timelinePosts(recordId: $recordId, from: $from, skip: $skip, limit: $limit) {
+    query Timeline($recordId: String, $from: String, $to: String, $skip: Int, $limit: Int) {
+        timelinePosts(recordId: $recordId, from: $from, to: $to, skip: $skip, limit: $limit) {
             total
             items {
                 id
@@ -78,6 +78,23 @@ describe('the timeline query', () => {
         const data = await gql.run(schema, TIMELINE, {
             user: handler,
             variables: { from: daysAgo(30).toISOString() },
+        });
+
+        expect(data.timelinePosts.items.map(item => item.title)).toEqual(['Inside']);
+        expect(data.timelinePosts.total).toBe(1);
+    });
+
+    it('ends a custom window at the chosen day instead of today', async () => {
+        const record = await createRecord({ name: 'Abebe' });
+        await createPost({ recordId: record._id, title: 'Inside', date: daysAgo(20) });
+        await createPost({ recordId: record._id, title: 'After the window', date: daysAgo(5) });
+
+        const data = await gql.run(schema, TIMELINE, {
+            user: handler,
+            variables: {
+                from: daysAgo(30).toISOString(),
+                to: daysAgo(10).toISOString(),
+            },
         });
 
         expect(data.timelinePosts.items.map(item => item.title)).toEqual(['Inside']);

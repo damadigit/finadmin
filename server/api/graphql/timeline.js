@@ -45,14 +45,16 @@ module.exports = schemaComposer => {
             args: {
                 recordId: { type: GraphQLString },
                 from: { type: GraphQLString },
+                to: { type: GraphQLString },
                 skip: { type: GraphQLInt },
                 limit: { type: GraphQLInt },
             },
             resolve: async (source, args) => {
                 const now = new Date();
-                // Every view ends at today, and a post without a date is not on
-                // the timeline at all. Without the upper bound a mistyped future
-                // date would sit in "Last week" forever.
+                // Every view ends at today unless a custom range asks for an
+                // earlier end, and a post without a date is not on the timeline
+                // at all. Without the upper bound a mistyped future date would
+                // sit in "Last week" forever.
                 const filter = { date: { $lte: now } };
 
                 if (args.from) {
@@ -61,6 +63,14 @@ module.exports = schemaComposer => {
                         throw new Error('Choose a valid timeline range.');
                     }
                     filter.date.$gte = from;
+                }
+
+                if (args.to) {
+                    const to = new Date(args.to);
+                    if (Number.isNaN(to.getTime())) {
+                        throw new Error('Choose a valid timeline range.');
+                    }
+                    if (to < now) filter.date.$lte = to;
                 }
 
                 if (args.recordId) {
