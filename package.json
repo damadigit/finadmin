@@ -13,6 +13,9 @@
     "deploy": "now",
     "deployProd": "now --public && now alias && now rm workcon_profile --safe --yes"
   },
+  "resolutions": {
+    "cross-spawn": "7.1.2"
+  },
   "dependencies": {
     "@koa/cors": "^3.1.0",
     "@koa/multer": "^3.0.2",
