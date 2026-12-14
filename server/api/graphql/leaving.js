@@ -27,6 +27,10 @@ const RecordDepartureInput = new GraphQLInputObjectType({
         remark: { type: GraphQLString },
         thankYouLetter: { type: new GraphQLNonNull(GraphQLString) },
         schoolCertificate: { type: GraphQLString },
+        // Optional: the last photograph taken of the beneficiary before they
+        // leave. It is attached to the Departure post as well as kept on the
+        // record, so the post is a complete record of the departure.
+        photo: { type: GraphQLString },
     },
 });
 
@@ -151,6 +155,7 @@ module.exports = schemaComposer => {
                 };
 
                 const schoolCertificate = trimmed(input.schoolCertificate);
+                const photo = trimmed(input.photo);
                 record.status = 'Discontinued';
                 record.exitInfo = {
                     ...(previous.exitInfo || {}),
@@ -159,6 +164,7 @@ module.exports = schemaComposer => {
                     date,
                     thankYouLetter,
                     schoolCertificate,
+                    photo,
                 };
                 record.exitDate = date;
                 if (user && user._id) {
@@ -167,7 +173,11 @@ module.exports = schemaComposer => {
 
                 await record.save();
 
-                const files = [{ filePath: thankYouLetter, title: 'Thank-you letter' }];
+                const files = [];
+                if (photo) {
+                    files.push({ filePath: photo, title: 'Last photo' });
+                }
+                files.push({ filePath: thankYouLetter, title: 'Thank-you letter' });
                 if (schoolCertificate) {
                     files.push({ filePath: schoolCertificate, title: 'School certificate' });
                 }

@@ -13,6 +13,7 @@ const DEPARTURE = `
 
 const THANK_YOU = '/api/files/documents/thank-you.pdf';
 const CERTIFICATE = '/api/files/documents/certificate.pdf';
+const PHOTO = '/api/files/photos/last-moment.jpg';
 
 const depart = (schema, user, record, overrides = {}) => gql.run(schema, DEPARTURE, {
     user,
@@ -113,6 +114,46 @@ describe('recording a departure', () => {
 
         const saved = await Record.findById(record._id);
         expect(saved.exitInfo.schoolCertificate).toBe(CERTIFICATE);
+    });
+
+    it('keeps the last photo on the record and attaches it to the post', async () => {
+        const record = await createRecord({ registrationId: 'ET-2004A' });
+
+        await depart(schema, handler, record, { photo: PHOTO });
+
+        const saved = await Record.findById(record._id);
+        expect(saved.exitInfo.photo).toBe(PHOTO);
+
+        const post = await Post.findOne({ recordId: record._id });
+        // The photograph leads the attachments so it is the first thing the
+        // post shows; the letters follow it.
+        expect(Array.from(post.files, file => file.filePath)).toEqual([PHOTO, THANK_YOU]);
+        expect(Array.from(post.files, file => file.title)).toEqual(['Last photo', 'Thank-you letter']);
+    });
+
+    it('does not attach a last photo when none was supplied', async () => {
+        const record = await createRecord({ registrationId: 'ET-2004B' });
+
+        await depart(schema, handler, record);
+
+        const saved = await Record.findById(record._id);
+        expect(saved.exitInfo.photo).toBeFalsy();
+
+        const post = await Post.findOne({ recordId: record._id });
+        expect(Array.from(post.files, file => file.filePath)).toEqual([THANK_YOU]);
+    });
+
+    it('removes the last photo from the post when an edit clears it', async () => {
+        const record = await createRecord({ registrationId: 'ET-2004C' });
+
+        await depart(schema, handler, record, { photo: PHOTO });
+        await depart(schema, handler, record, { photo: null });
+
+        const saved = await Record.findById(record._id);
+        expect(saved.exitInfo.photo).toBeFalsy();
+
+        const post = await Post.findOne({ recordId: record._id });
+        expect(Array.from(post.files, file => file.filePath)).toEqual([THANK_YOU]);
     });
 
     it('refuses a departure without a thank-you letter', async () => {

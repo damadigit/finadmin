@@ -60,6 +60,9 @@ const RecordSchema = new Schema({
         // mandatory on every departure; the school certificate is optional.
         thankYouLetter: String,
         schoolCertificate: String,
+        // The last photograph taken before departure. Optional, and also
+        // attached to the Departure post.
+        photo: String,
         date: Date,
     },
     currentEducation: EducationSchema,
