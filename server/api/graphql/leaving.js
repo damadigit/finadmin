@@ -42,11 +42,141 @@ const RecordDeparturePayload = new GraphQLObjectType({
     },
 });
 
+// Attachments added after the departure has been recorded. The three fixed
+// departure documents can be replaced here, while extra files and photos are
+// appended to the record or to its Departure post without disturbing anything
+// that was already stored.
+const DepartureAttachmentInput = new GraphQLInputObjectType({
+    name: 'DepartureAttachmentInput',
+    fields: {
+        filePath: { type: new GraphQLNonNull(GraphQLString) },
+        title: { type: GraphQLString },
+        type: { type: GraphQLString },
+        description: { type: GraphQLString },
+        date: { type: GraphQLString },
+    },
+});
+
+const DepartureDocumentsInput = new GraphQLInputObjectType({
+    name: 'DepartureDocumentsInput',
+    fields: {
+        thankYouLetter: { type: new GraphQLNonNull(GraphQLString) },
+        schoolCertificate: { type: GraphQLString },
+        photo: { type: GraphQLString },
+    },
+});
+
+const AddDepartureAttachmentsInput = new GraphQLInputObjectType({
+    name: 'AddDepartureAttachmentsInput',
+    fields: {
+        recordId: { type: new GraphQLNonNull(GraphQLString) },
+        departureDocuments: { type: DepartureDocumentsInput },
+        recordFiles: { type: new GraphQLList(new GraphQLNonNull(DepartureAttachmentInput)) },
+        recordPhotos: { type: new GraphQLList(new GraphQLNonNull(DepartureAttachmentInput)) },
+        postFiles: { type: new GraphQLList(new GraphQLNonNull(DepartureAttachmentInput)) },
+    },
+});
+
+const DepartureAttachmentsPayload = new GraphQLObjectType({
+    name: 'DepartureAttachmentsPayload',
+    fields: {
+        recordId: { type: GraphQLString },
+        postId: { type: GraphQLString },
+    },
+});
+
 const trimmed = value => String(value || '').trim();
+
+const fileNameFromPath = filePath => String(filePath || '').split('?')[0].split(/[\\/]/).pop();
 
 const displayName = record => `${record.name || ''} ${record.fatherName || ''} ${record.gFatherName || ''}`
     .replace(/\s+/g, ' ')
     .trim();
+
+// The Departure post holds the three generated departure documents followed by
+// any extra attachments. These helpers keep that split so replacing a departure
+// document never drops attachments somebody added to the post afterwards.
+const MANAGED_DEPARTURE_LABELS = ['Last photo', 'Thank-you letter', 'School certificate'];
+const MANAGED_DEPARTURE_TYPES = new Set(MANAGED_DEPARTURE_LABELS);
+const MANAGED_DEPARTURE_TITLES = new Set(MANAGED_DEPARTURE_LABELS);
+
+const isManagedDepartureFile = file => Boolean(file) && (
+    MANAGED_DEPARTURE_TYPES.has(file.type)
+    || (!file.type && MANAGED_DEPARTURE_TITLES.has(file.title))
+);
+
+const plainFile = file => {
+    if (!file) return null;
+    const value = typeof file.toObject === 'function' ? file.toObject() : file;
+    return {
+        filePath: value.filePath,
+        ...(value.type ? { type: value.type } : {}),
+        ...(value.title ? { title: value.title } : {}),
+        ...(value.date ? { date: value.date } : {}),
+        ...(value.description ? { description: value.description } : {}),
+    };
+};
+
+const departureDocumentFiles = exitInfo => {
+    if (!exitInfo) return [];
+    const files = [];
+    if (exitInfo.photo) {
+        files.push({ filePath: exitInfo.photo, title: 'Last photo', type: 'Last photo' });
+    }
+    if (exitInfo.thankYouLetter) {
+        files.push({ filePath: exitInfo.thankYouLetter, title: 'Thank-you letter', type: 'Thank-you letter' });
+    }
+    if (exitInfo.schoolCertificate) {
+        files.push({
+            filePath: exitInfo.schoolCertificate,
+            title: 'School certificate',
+            type: 'School certificate',
+        });
+    }
+    return files;
+};
+
+const extraPostFiles = files => (files || [])
+    .filter(file => file && file.filePath && !isManagedDepartureFile(file))
+    .map(plainFile);
+
+const departurePostFields = (record, exitInfo) => {
+    const reason = trimmed(exitInfo && exitInfo.reason);
+    const remark = trimmed(exitInfo && exitInfo.remark);
+    const date = (exitInfo && exitInfo.date) || record.exitDate || new Date();
+    const fullName = displayName(record);
+    const title = `${record.registrationId || ''} ${fullName}`.trim()
+        + (reason ? ` — ${reason}` : '');
+    const body = [reason ? `Reason: ${reason}` : '', remark].filter(Boolean).join('\n\n');
+    return { date, title, body };
+};
+
+const normalizeAttachment = (input, { defaultType, fixedType } = {}) => {
+    const filePath = trimmed(input.filePath);
+    if (!filePath) {
+        throw new Error('Each attachment needs an uploaded file.');
+    }
+
+    const title = trimmed(input.title) || fileNameFromPath(filePath) || 'Attachment';
+    const type = fixedType || trimmed(input.type) || defaultType;
+    const description = trimmed(input.description);
+
+    let date;
+    if (input.date) {
+        date = new Date(input.date);
+        if (Number.isNaN(date.getTime())) {
+            throw new Error('Choose a valid attachment date.');
+        }
+    }
+
+    return {
+        filePath,
+        title,
+        ...(type ? { type } : {}),
+        ...(date ? { date } : {}),
+        ...(description ? { description } : {}),
+    };
+};
 
 module.exports = schemaComposer => {
     const Record = mongoose.model('Record');
@@ -173,26 +303,20 @@ module.exports = schemaComposer => {
 
                 await record.save();
 
-                const files = [];
-                if (photo) {
-                    files.push({ filePath: photo, title: 'Last photo' });
-                }
-                files.push({ filePath: thankYouLetter, title: 'Thank-you letter' });
-                if (schoolCertificate) {
-                    files.push({ filePath: schoolCertificate, title: 'School certificate' });
-                }
-
-                const fullName = displayName(record);
-                const title = `${record.registrationId || ''} ${fullName}`.trim() + ` — ${reason}`;
-                const body = [`Reason: ${reason}`, remark].filter(Boolean).join('\n\n');
-
                 try {
+                    const existingPost = await Post.findOne({ recordId: record._id, type: 'Departure' });
+                    const files = [
+                        ...departureDocumentFiles(record.exitInfo),
+                        ...extraPostFiles(existingPost && existingPost.files),
+                    ];
+                    const postFields = departurePostFields(record, record.exitInfo);
+
                     // One Departure post per record. The partial unique index in
                     // the Post model backs this up, so a concurrent second call
                     // cannot create a duplicate.
                     const post = await Post.findOneAndUpdate(
                         { recordId: record._id, type: 'Departure' },
-                        { $set: { date, title, body, files } },
+                        { $set: { ...postFields, files } },
                         { upsert: true, new: true, setDefaultsOnInsert: true }
                     );
 
@@ -201,6 +325,131 @@ module.exports = schemaComposer => {
                     record.status = previous.status;
                     record.exitInfo = previous.exitInfo;
                     record.exitDate = previous.exitDate;
+                    record.modifiedBy = previous.modifiedBy;
+                    await record.save().catch(() => {});
+                    throw error;
+                }
+            },
+        },
+
+        // After a beneficiary has left, documents and photos sometimes arrive
+        // later. This opens the departure side up to additions while the record
+        // is already Discontinued: the fixed departure documents can be
+        // replaced, extra files/photos can be appended to the record, and extra
+        // attachments can be appended to its Departure post.
+        addDepartureAttachments: {
+            type: DepartureAttachmentsPayload,
+            args: { record: { type: new GraphQLNonNull(AddDepartureAttachmentsInput) } },
+            resolve: async (source, args, context) => {
+                const input = args.record;
+                const user = context && context.ctx && context.ctx.state && context.ctx.state.user;
+
+                const record = await Record.findById(input.recordId);
+                if (!record) {
+                    throw new Error('No such beneficiary.');
+                }
+                if (record.status !== 'Discontinued') {
+                    throw new Error("Record the beneficiary's departure before adding departure files.");
+                }
+
+                const recordFiles = (input.recordFiles || [])
+                    .map(item => normalizeAttachment(item, { defaultType: 'Other' }));
+                const recordPhotos = (input.recordPhotos || [])
+                    .map(item => normalizeAttachment(item));
+                const postFiles = (input.postFiles || [])
+                    .map(item => normalizeAttachment(item, { fixedType: 'Attachment' }));
+
+                let nextExitInfo;
+                if (input.departureDocuments) {
+                    const documents = input.departureDocuments;
+                    const thankYouLetter = trimmed(documents.thankYouLetter);
+                    if (!thankYouLetter) {
+                        throw new Error('A thank-you letter is required.');
+                    }
+                    nextExitInfo = {
+                        ...(record.exitInfo ? record.exitInfo.toObject() : {}),
+                        thankYouLetter,
+                        schoolCertificate: trimmed(documents.schoolCertificate),
+                        photo: trimmed(documents.photo),
+                    };
+                }
+
+                const hasWork = Boolean(input.departureDocuments)
+                    || recordFiles.length > 0
+                    || recordPhotos.length > 0
+                    || postFiles.length > 0;
+                if (!hasWork) {
+                    throw new Error('Choose at least one file or photo to add.');
+                }
+
+                const previous = {
+                    exitInfo: record.exitInfo ? record.exitInfo.toObject() : undefined,
+                    story: record.story ? record.story.toObject() : undefined,
+                    modifiedBy: record.modifiedBy,
+                };
+
+                if (nextExitInfo) {
+                    record.exitInfo = nextExitInfo;
+                }
+
+                if (recordFiles.length > 0 || recordPhotos.length > 0) {
+                    const story = previous.story || {};
+                    if (recordFiles.length > 0) {
+                        story.files = [...(story.files || []), ...recordFiles];
+                    }
+                    if (recordPhotos.length > 0) {
+                        story.photos = [...(story.photos || []), ...recordPhotos];
+                    }
+                    record.story = story;
+                }
+
+                if (user && user._id) {
+                    record.modifiedBy = user._id;
+                }
+
+                const existingPost = await Post.findOne({ recordId: record._id, type: 'Departure' });
+                await record.save();
+
+                const postChanged = Boolean(input.departureDocuments) || postFiles.length > 0;
+                if (!postChanged) {
+                    return {
+                        recordId: String(record._id),
+                        postId: existingPost ? String(existingPost._id) : null,
+                    };
+                }
+
+                try {
+                    let files;
+                    if (input.departureDocuments) {
+                        files = [
+                            ...departureDocumentFiles(record.exitInfo),
+                            ...extraPostFiles(existingPost && existingPost.files),
+                        ];
+                    } else {
+                        files = (existingPost && existingPost.files || []).map(plainFile);
+                    }
+                    files.push(...postFiles);
+
+                    let updateFields;
+                    if (existingPost) {
+                        updateFields = { files };
+                    } else {
+                        updateFields = {
+                            ...departurePostFields(record, record.exitInfo || previous.exitInfo || {}),
+                            files,
+                        };
+                    }
+
+                    const post = await Post.findOneAndUpdate(
+                        { recordId: record._id, type: 'Departure' },
+                        { $set: updateFields },
+                        { upsert: true, new: true, setDefaultsOnInsert: true }
+                    );
+
+                    return { recordId: String(record._id), postId: String(post._id) };
+                } catch (error) {
+                    record.exitInfo = previous.exitInfo;
+                    record.story = previous.story;
                     record.modifiedBy = previous.modifiedBy;
                     await record.save().catch(() => {});
                     throw error;
