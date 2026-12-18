@@ -121,6 +121,19 @@ describe('generating a payment month', () => {
             expect(data.generatePaymentPeriod.rowCount).toBe(1);
         });
 
+        it('leaves out a non-official beneficiary with an allowance', async () => {
+            const shared = await holder('Almaz', [{ bankName: 'CBE', accountNumber: '1000' }]);
+            await linkedRecord('ET-0001', 500, shared);
+            await linkedRecord('ET-0002', 700, shared);
+            await Record.updateOne({ registrationId: 'ET-0002' }, { official: false });
+
+            const data = await gql.run(schema, generate, {
+                user: finance, variables: { record: { month: '2026-08' } },
+            });
+
+            expect(data.generatePaymentPeriod.rowCount).toBe(1);
+        });
+
         it('snapshots the allowance and never writes back to it', async () => {
             const shared = await holder('Almaz', [{ bankName: 'CBE', accountNumber: '1000' }]);
             const record = await linkedRecord('ET-0001', 500, shared);

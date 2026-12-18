@@ -25,10 +25,11 @@ function monthLabel(month) {
 // Whether this beneficiary belongs in a freshly generated month.
 //
 // A beneficiary with no allowance is simply absent - not everyone is paid an
-// allowance - and that is not an error. A discontinued one is absent because
-// they are no longer being supported.
+// allowance - and that is not an error. A non-official or discontinued one is
+// absent because they are not paid by bank.
 function isEligible(record) {
     if (!record) return false;
+    if (record.official === false) return false;
     if (record.status && record.status !== 'Active') return false;
     const allowance = record.monthlyAllowance;
     return typeof allowance === 'number' && allowance > 0;
@@ -230,7 +231,12 @@ function planResync(existingRows, freshRows, holdersByRecordId = {}) {
     for (const existing of existingRows || []) {
         if (freshByRecord.has(String(existing.record))) continue;
 
-        const edited = existing.included === false
+        // A blocked row was unticked by generation, not by finance. It must not
+        // look edited just because it carries included: false, or a beneficiary
+        // who has since stopped being eligible would be held for review instead
+        // of dropping out of the month.
+        const autoBlocked = Boolean(existing.blocked) && existing.included === false;
+        const edited = (existing.included === false && !autoBlocked)
             || existing.note
             || (existing.editedAt !== undefined && existing.editedAt !== null);
 

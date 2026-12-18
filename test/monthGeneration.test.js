@@ -12,6 +12,7 @@ const record = (overrides = {}) => ({
     name: overrides.name || 'Hana',
     fatherName: overrides.fatherName || 'Mother',
     status: overrides.status === undefined ? 'Active' : overrides.status,
+    official: overrides.official === undefined ? true : overrides.official,
     monthlyAllowance: overrides.monthlyAllowance,
 });
 
@@ -49,6 +50,10 @@ describe('month generation', () => {
         it('excludes a discontinued beneficiary', () => {
             expect(isEligible(record({ monthlyAllowance: 500, status: 'Discontinued' }))).toBe(false);
         });
+
+        it('excludes a non-official beneficiary, even with an allowance', () => {
+            expect(isEligible(record({ monthlyAllowance: 500, official: false }))).toBe(false);
+        });
     });
 
     describe('generated rows', () => {
@@ -70,12 +75,13 @@ describe('month generation', () => {
             });
         });
 
-        it('leaves out beneficiaries with no allowance and discontinued ones', () => {
+        it('leaves out beneficiaries with no allowance, discontinued and non-official ones', () => {
             const rows = buildRows([
                 record({ _id: 'a', monthlyAllowance: 500 }),
                 record({ _id: 'b', monthlyAllowance: 0 }),
                 record({ _id: 'c', monthlyAllowance: 700, status: 'Discontinued' }),
                 record({ _id: 'd', monthlyAllowance: undefined }),
+                record({ _id: 'e', monthlyAllowance: 500, official: false }),
             ], holders);
 
             expect(rows.map(r => r.record)).toEqual(['a']);

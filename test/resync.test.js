@@ -62,7 +62,7 @@ describe('re-syncing a draft month', () => {
 
     const beneficiary = async (registrationId, amount, holder) => {
         const record = await createRecord({ registrationId });
-        record.accountHolder = holder._id;
+        if (holder) record.accountHolder = holder._id;
         await record.save();
         await allow(record, amount);
         return record;
@@ -124,6 +124,18 @@ describe('re-syncing a draft month', () => {
         expect(plan.previewPaymentPeriodResync.removedCount).toBe(1);
         expect(plan.previewPaymentPeriodResync.heldForReviewCount).toBe(0);
 
+        await gql.run(schema, resync, { user: finance, variables: { record: { month: '2026-08' } } });
+
+        expect((await rows()).map(r => r.registrationId)).toEqual(['ET-0001']);
+    });
+
+    it('removes a non-official beneficiary who was generated before the rule', async () => {
+        const holder = await AccountHolder.create({ name: 'Almaz', banks: [{ bankName: 'CBE', accountNumber: '1000' }] });
+        await beneficiary('ET-0001', 500, holder);
+        await beneficiary('ET-0002', 300, null);
+        await gql.run(schema, generate, { user: finance, variables: { record: { month: '2026-08' } } });
+
+        await Record.updateOne({ registrationId: 'ET-0002' }, { official: false });
         await gql.run(schema, resync, { user: finance, variables: { record: { month: '2026-08' } } });
 
         expect((await rows()).map(r => r.registrationId)).toEqual(['ET-0001']);

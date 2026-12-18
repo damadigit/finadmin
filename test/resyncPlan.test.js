@@ -122,6 +122,26 @@ describe('planning a re-sync', () => {
         expect(plan.heldForReview.map(r => r.record)).toEqual(['r2']);
     });
 
+    it('removes a dropped row that was only unticked because it was blocked', () => {
+        const plan = planResync(
+            [row('r1'), row('r2', { included: false, blocked: 'unlinked' })],
+            [row('r1')]
+        );
+
+        expect(plan.removed.map(r => r.record)).toEqual(['r2']);
+        expect(plan.heldForReview).toEqual([]);
+    });
+
+    it('holds back a dropped blocked row finance annotated', () => {
+        const plan = planResync(
+            [row('r2', { included: false, blocked: 'unlinked', note: 'check later' })],
+            []
+        );
+
+        expect(plan.removed).toEqual([]);
+        expect(plan.heldForReview.map(r => r.record)).toEqual(['r2']);
+    });
+
     it('holds back a dropped row that carries a note', () => {
         const plan = planResync([row('r2', { note: 'held for review' })], []);
         expect(plan.heldForReview.map(r => r.record)).toEqual(['r2']);
